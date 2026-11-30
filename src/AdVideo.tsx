@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import { Film, LogOut, Trash2, Upload, X } from 'lucide-react'
 import { ThemeBrand } from './theme'
 
-export type AdVideoKind = 'poll' | 'qa' | 'game' | 'selfie' | 'raffle' | 'scramble'
+export type AdVideoKind = 'poll' | 'qa' | 'game' | 'selfie' | 'raffle' | 'scramble' | 'music'
 type AdVideoInfo = { available: boolean; url?: string; mimeType?: string; name?: string; size?: number; updatedAt?: string }
 const thankYouKey = `games-experience:thank-you:${window.location.pathname}`
 
@@ -11,7 +11,7 @@ export function hasAudienceThankYouCompleted() {
   try { return window.localStorage.getItem(thankYouKey) === 'done' } catch { return false }
 }
 
-function markAudienceThankYouCompleted() {
+export function markAudienceThankYouCompleted() {
   try { window.localStorage.setItem(thankYouKey, 'done') } catch { /* Continue with the in-memory screen if storage is unavailable. */ }
   window.dispatchEvent(new Event('audience-thank-you-complete'))
 }
@@ -50,15 +50,15 @@ const kindLabels: Record<AdVideoKind, { title: string; description: string }> = 
   selfie: { title: 'Selfie Cam video', description: 'Plays full-screen on a guest’s phone right after they send their photo to the host.' },
   raffle: { title: 'QR Raffle video', description: 'Plays full-screen on a ticket holder’s phone after they register for a raffle.' },
   scramble: { title: 'QR Word Scramble video', description: 'Plays full-screen on a participant’s phone right after they submit their word scramble answer, before the result appears.' },
+  music: { title: 'QR Music Request video', description: 'Plays full-screen on a guest’s phone right after they submit a song request, before the thank-you page appears.' },
 }
 
-export function AdVideoPlayer({ url, mimeType = 'video/mp4', expectedSize, videoRef: providedRef, onEnded, onContinue }: {
+export function AdVideoPlayer({ url, mimeType = 'video/mp4', expectedSize, videoRef: providedRef, onEnded }: {
   url: string
   mimeType?: string
   expectedSize?: number
   videoRef?: RefObject<HTMLVideoElement>
   onEnded: () => void
-  onContinue?: () => void
 }) {
   const ownRef = useRef<HTMLVideoElement>(null)
   const videoRef = providedRef ?? ownRef
@@ -118,6 +118,7 @@ export function AdVideoPlayer({ url, mimeType = 'video/mp4', expectedSize, video
     pendingPlay.current = video
     try {
       video.muted = false
+      video.playbackRate = 1
       await video.play()
       if (video === videoRef.current) setNeedsTap(false)
     } catch (error) {
@@ -161,8 +162,13 @@ export function AdVideoPlayer({ url, mimeType = 'video/mp4', expectedSize, video
         preload="auto"
         onCanPlay={() => void start()}
         onPlaying={() => setNeedsTap(false)}
+        onRateChange={(event) => { if (event.currentTarget.playbackRate !== 1) event.currentTarget.playbackRate = 1 }}
         onTimeUpdate={(event) => { if (!event.currentTarget.seeking) lastTime.current = event.currentTarget.currentTime }}
-        onSeeking={(event) => { if (Math.abs(event.currentTarget.currentTime - lastTime.current) > 1.5) event.currentTarget.currentTime = lastTime.current }}
+        onSeeking={(event) => {
+          if (event.currentTarget.currentTime > lastTime.current + 0.5 || Math.abs(event.currentTarget.currentTime - lastTime.current) > 1.5) {
+            event.currentTarget.currentTime = lastTime.current
+          }
+        }}
         onPause={(event) => { if (!event.currentTarget.ended && !needsTap && !event.currentTarget.error) void start() }}
         onEnded={onEnded}
         onError={(event) => void recoverFromError(event.currentTarget)}
@@ -173,7 +179,6 @@ export function AdVideoPlayer({ url, mimeType = 'video/mp4', expectedSize, video
           <p>The video could not be played.</p>
           <small>{failure}</small>
           <button className="button button-secondary" type="button" onClick={retry}>Try again</button>
-          {onContinue && <button className="button button-secondary" type="button" onClick={onContinue}>Continue</button>}
         </div>
       )}
       {!failure && !loadingFallback && needsTap && <button type="button" className="ad-video-tap" onClick={() => void start()}>Tap to play</button>}
@@ -211,8 +216,19 @@ export function AdVideoOverlay({ kind, activityId, onDone }: { kind: AdVideoKind
   }, [])
 
   return createPortal(
-    <div className="ad-video-overlay" role="dialog" aria-modal="true" aria-label="Sponsored video" onContextMenu={(event) => event.preventDefault()}>
-      {info?.url && <AdVideoPlayer key={info.url} url={info.url} mimeType={info.mimeType} expectedSize={info.size} onEnded={() => { markAudienceThankYouCompleted(); finish.current() }} onContinue={() => finish.current()} />}
+    <div
+      className="ad-video-overlay"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Sponsored video"
+      onContextMenu={(event) => event.preventDefault()}
+      onKeyDown={(event) => {
+        if (event.key === 'Escape' || event.key === 'ArrowRight' || event.key === 'ArrowLeft' || event.key === 'MediaTrackNext' || event.key === 'MediaFastForward') {
+          event.preventDefault()
+        }
+      }}
+    >
+      {info?.url && <AdVideoPlayer key={info.url} url={info.url} mimeType={info.mimeType} expectedSize={info.size} onEnded={() => { markAudienceThankYouCompleted(); finish.current() }} />}
       {!info && !failure && <p className="ad-video-loading">Loading video…</p>}
       {failure && <div className="ad-message" role="alert"><p>{failure}</p><button className="button button-secondary" type="button" onClick={() => { setFailure(''); setAttempt((value) => value + 1) }}>Try again</button></div>}
     </div>,
@@ -315,7 +331,7 @@ function AdVideoSlot({ kind, info, maxBytes, onChange }: { kind: AdVideoKind; in
 }
 
 export function AdVideoSettings({ username, role = 'admin', onLogout }: { username: string; role?: 'admin' | 'host'; onLogout: () => void }) {
-  const [videos, setVideos] = useState<{ poll: AdVideoInfo; qa: AdVideoInfo; game: AdVideoInfo; selfie: AdVideoInfo; raffle: AdVideoInfo; scramble: AdVideoInfo; maxBytes: number } | null>(null)
+  const [videos, setVideos] = useState<{ poll: AdVideoInfo; qa: AdVideoInfo; game: AdVideoInfo; selfie: AdVideoInfo; raffle: AdVideoInfo; scramble: AdVideoInfo; music: AdVideoInfo; maxBytes: number } | null>(null)
   const [error, setError] = useState('')
 
   async function refresh() {
@@ -324,7 +340,7 @@ export function AdVideoSettings({ username, role = 'admin', onLogout }: { userna
       const result = await response.json()
       if (!response.ok) throw new Error(result.error || 'Could not load the videos.')
       const missing = { available: false }
-      setVideos({ ...result, poll: result.poll ?? missing, qa: result.qa ?? missing, game: result.game ?? missing, selfie: result.selfie ?? missing, raffle: result.raffle ?? missing, scramble: result.scramble ?? missing })
+      setVideos({ ...result, poll: result.poll ?? missing, qa: result.qa ?? missing, game: result.game ?? missing, selfie: result.selfie ?? missing, raffle: result.raffle ?? missing, scramble: result.scramble ?? missing, music: result.music ?? missing })
       setError('')
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Could not load the videos.')
@@ -348,6 +364,7 @@ export function AdVideoSettings({ username, role = 'admin', onLogout }: { userna
             <AdVideoSlot kind="selfie" info={videos.selfie} maxBytes={videos.maxBytes} onChange={refresh} />
             <AdVideoSlot kind="raffle" info={videos.raffle} maxBytes={videos.maxBytes} onChange={refresh} />
             <AdVideoSlot kind="scramble" info={videos.scramble} maxBytes={videos.maxBytes} onChange={refresh} />
+            <AdVideoSlot kind="music" info={videos.music} maxBytes={videos.maxBytes} onChange={refresh} />
           </div>
         )}
       </div>

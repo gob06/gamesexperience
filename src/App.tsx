@@ -15,6 +15,7 @@ import {
   LogOut,
   Maximize,
   MonitorPlay,
+  Music,
   Palette,
   Pencil,
   Plus,
@@ -38,6 +39,8 @@ import PollEditDialog from './PollEditDialog'
 import { SavedLogoPicker, logoToFile, saveLogo, type SavedLogo } from './logoLibrary'
 import SelfieCam, { SelfieParticipant } from './SelfieCam'
 import SelfieDisplay from './SelfieDisplay'
+import MusicRequestHost, { MusicRequestParticipant } from './MusicRequest'
+import MusicDisplay from './MusicDisplay'
 import SelfieMonitor from './SelfieMonitor'
 import { getDisplayPresentation, ThemeBrand, useTheme } from './theme'
 import VanishingGame from './VanishingGame'
@@ -83,6 +86,11 @@ const selfieJoinPath = window.location.pathname.match(/^\/selfie\/join\/([A-Za-z
 const selfieDisplayPath = window.location.pathname.match(/^\/selfie\/display\/([A-Za-z0-9_-]+)\/?$/)
 const selfieDisplayParams = new URLSearchParams(window.location.hash.slice(1))
 const selfieDisplayToken = selfieDisplayParams.get('display') || ''
+const musicPath = /^\/music\/?$/.test(window.location.pathname)
+const musicJoinPath = window.location.pathname.match(/^\/music\/join\/([A-Za-z0-9_-]+)\/?$/)
+const musicDisplayPath = window.location.pathname.match(/^\/music\/display\/([A-Za-z0-9_-]+)\/?$/)
+const musicDisplayParams = new URLSearchParams(window.location.hash.slice(1))
+const musicDisplayToken = musicDisplayParams.get('display') || ''
 const raffleJoinPath = window.location.pathname.match(/^\/raffle\/join\/([^/]+)\/?$/)
 const raffleDisplayPath = window.location.pathname.match(/^\/raffle\/([^/]+)\/display\/?$/)
 const scrambleJoinPath = window.location.pathname.match(/^\/scramble\/join\/([^/]+)\/?$/)
@@ -455,13 +463,15 @@ function App() {
     window.dispatchEvent(new Event('account-theme-refresh'))
   }
 
-  // The scramble join page shows its own thank-you screen with the answer result.
-  if (audienceThankYou && !scrambleJoinPath) return <ThankYouScreen />
+  // The scramble and music join pages render their own thank-you screen with submission details.
+  if (audienceThankYou && !scrambleJoinPath && !musicJoinPath) return <ThankYouScreen />
   if (resultsPath) return <ResultsDisplay pollId={decodeURIComponent(resultsPath[1])} />
   if (pollPath) return <PollEntry pollId={decodeURIComponent(pollPath[1])} />
   if (gamePath?.[1]) return <VanishingGame roomId={decodeURIComponent(gamePath[1])} />
   if (selfieJoinPath) return <SelfieParticipant token={selfieJoinPath[1]} />
   if (selfieDisplayPath && selfieDisplayToken) return <SelfieDisplay sessionId={selfieDisplayPath[1]} joinToken={selfieDisplayParams.get('join') || ''} displayToken={selfieDisplayToken} />
+  if (musicJoinPath) return <MusicRequestParticipant token={musicJoinPath[1]} />
+  if (musicDisplayPath && musicDisplayToken) return <MusicDisplay sessionId={musicDisplayPath[1]} joinToken={musicDisplayParams.get('join') || ''} displayToken={musicDisplayToken} />
   if (raffleJoinPath) return <RaffleJoinPage raffleId={decodeURIComponent(raffleJoinPath[1])} />
   if (raffleDisplayPath) return <RaffleDisplayPage raffleId={decodeURIComponent(raffleDisplayPath[1])} />
   if (scrambleJoinPath) return <ScrambleJoinPage gameId={decodeURIComponent(scrambleJoinPath[1])} />
@@ -500,6 +510,8 @@ function App() {
   }
   if (selfieDisplayPath) return <SelfieDisplay sessionId={selfieDisplayPath[1]} joinToken={decodeURIComponent(window.location.hash.slice(1))} />
   if (selfiePath) return <SelfieCam />
+  if (musicDisplayPath) return <MusicDisplay sessionId={musicDisplayPath[1]} joinToken={decodeURIComponent(window.location.hash.slice(1))} />
+  if (musicPath) return <MusicRequestHost />
   if (gamePath && !gamePath[1]) {
     return authUser.role === 'admin'
       ? <GameManagementPage user={authUser} onLogout={() => void logout()} />
@@ -749,6 +761,13 @@ function ActivityDashboard({
             <strong>Selfie Cam</strong>
             <span className="activity-card-description">Take or upload a portrait and show the whole photo on a full-screen display.</span>
             <span className="activity-card-action">Open Selfie Cam <ArrowUpRight size={17} /></span>
+          </a>
+          <a className="activity-card music-activity" href="/music">
+            <span className="activity-card-icon"><Music size={25} /></span>
+            <span className="activity-card-kicker">SONG REQUESTS</span>
+            <strong>QR Music Request</strong>
+            <span className="activity-card-description">Let guests scan to request songs and approve picks for the live OBS display.</span>
+            <span className="activity-card-action">Open Music Request <ArrowUpRight size={17} /></span>
           </a>
         </section>
       </main>

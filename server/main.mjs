@@ -10,6 +10,7 @@ import { createDatabase, readDatabaseConfig } from './db.mjs'
 import { registerQaRoutes } from './qa.mjs'
 import { registerRaffleRoutes } from './raffle.mjs'
 import { registerScrambleRoutes } from './scramble.mjs'
+import { registerMusicRoutes } from './music.mjs'
 import { rateLimit } from './rate-limit.mjs'
 import { defaultTerms } from './defaultTerms.mjs'
 
@@ -53,9 +54,61 @@ const adVideosDirectory = path.join(dataDirectory, 'ad-videos')
 mkdirSync(dataDirectory, { recursive: true })
 mkdirSync(themeAssetsDirectory, { recursive: true })
 mkdirSync(adVideosDirectory, { recursive: true })
-const database = await createDatabase(readDatabaseConfig())
+const databaseConfig = readDatabaseConfig()
+const database = await createDatabase(databaseConfig)
 await database.initializeSchema()
 const inTransaction = (action) => database.transaction(action)
+
+async function ensureMusicAdAndDeviceMigrations() {
+  if (databaseConfig.driver === 'sqlite') {
+    await database.prepare(`
+      CREATE UNIQUE INDEX IF NOT EXISTS music_requests_session_device
+      ON music_requests (session_id, device_token_hash)
+    `).run()
+    const table = await database.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'account_ad_videos'").get()
+    if (table?.sql && !table.sql.includes("'music'")) {
+      await inTransaction(async () => {
+        await database.prepare(`
+          CREATE TABLE account_ad_videos_next (
+            user_id TEXT NOT NULL,
+            kind TEXT NOT NULL,
+            file_name TEXT NOT NULL,
+            original_name TEXT NOT NULL,
+            mime_type TEXT NOT NULL,
+            size INTEGER NOT NULL,
+            updated_at TEXT NOT NULL,
+            PRIMARY KEY (user_id, kind),
+            CHECK (kind IN ('poll', 'qa', 'game', 'selfie', 'raffle', 'scramble', 'music')),
+            FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+          )
+        `).run()
+        await database.prepare(`
+          INSERT INTO account_ad_videos_next (user_id, kind, file_name, original_name, mime_type, size, updated_at)
+          SELECT user_id, kind, file_name, original_name, mime_type, size, updated_at FROM account_ad_videos
+        `).run()
+        await database.prepare('DROP TABLE account_ad_videos').run()
+        await database.prepare('ALTER TABLE account_ad_videos_next RENAME TO account_ad_videos').run()
+      })
+    }
+  } else {
+    const idx = await database.prepare("SHOW INDEX FROM music_requests WHERE Key_name = 'music_requests_session_device'").all()
+    if (!idx.length) {
+      await database.prepare('ALTER TABLE music_requests ADD UNIQUE KEY music_requests_session_device (session_id, device_token_hash)').run()
+    }
+    const checks = await database.prepare(`
+      SELECT CONSTRAINT_NAME AS name, CHECK_CLAUSE AS clause
+      FROM information_schema.CHECK_CONSTRAINTS
+      WHERE CONSTRAINT_SCHEMA = DATABASE() AND TABLE_NAME = 'account_ad_videos'
+    `).all()
+    for (const check of checks) {
+      if (check.clause && !check.clause.includes('music')) {
+        await database.prepare(`ALTER TABLE account_ad_videos DROP CONSTRAINT \`${check.name.replace(/`/g, '')}\``).run()
+        await database.prepare("ALTER TABLE account_ad_videos ADD CHECK (kind IN ('poll', 'qa', 'game', 'selfie', 'raffle', 'scramble', 'music'))").run()
+      }
+    }
+  }
+}
+await ensureMusicAdAndDeviceMigrations()
 
 // Derive a stable guest-only QR without storing raw tokens or issuing links on every refresh.
 function selfieLiveJoinToken(joinTokenHash) {
@@ -1037,6 +1090,8 @@ app.get('/api/theme', async (request, response) => {
         const user = await getCurrentUser(request)
         if (user) row = await database.prepare('SELECT owner_user_id AS ownerId FROM selfie_sessions WHERE id = ? AND (owner_user_id = ? OR ? = 1)').get(id, user.id, Number(user.isSuperAdmin))
       }
+    } else if (kind === 'music-join' || kind === 'music-display') {
+      row = await music.resolveThemeOwner(kind, id, request)
     } else return response.status(400).json({ error: 'Invalid theme context.' })
     if (!row?.ownerId) return response.status(404).json({ error: 'This activity could not be found.' })
     ownerId = row.ownerId
@@ -1962,7 +2017,22 @@ registerRaffleRoutes({ app, database, requireUser, imageUpload, hasValidImageSig
 
 registerScrambleRoutes({ app, database, requireUser, imageUpload, hasValidImageSignature, inTransaction, audit })
 
-const adVideoKinds = ['poll', 'qa', 'game', 'selfie', 'raffle', 'scramble']
+const music = registerMusicRoutes({
+  app,
+  database,
+  requireUser,
+  getCurrentUser,
+  imageUpload,
+  hasValidImageSignature,
+  getCookie,
+  cookieSecurityFlags,
+  hashSessionToken,
+  inTransaction,
+  audit,
+})
+await music.backfillLiveTokens()
+
+const adVideoKinds = ['poll', 'qa', 'game', 'selfie', 'raffle', 'scramble', 'music']
 const adVideoTypes = { 'video/mp4': '.mp4', 'video/webm': '.webm' }
 
 function requireAdVideoKind(request, response, next) {
@@ -2049,6 +2119,10 @@ async function resolveAdVideoOwner(kind, activityId, request) {
       if (session) row = { ownerId: session.ownerUserId }
     } else if (kind === 'game') {
       row = await database.prepare('SELECT owner_user_id AS ownerId FROM game_rooms WHERE id = ?').get(activityId)
+    } else if (kind === 'music') {
+      if (!/^[A-Za-z0-9_-]{43}$/.test(activityId)) return { found: false, ownerId: null }
+      const session = await music.getSessionForJoin(activityId)
+      if (session) row = { ownerId: session.ownerUserId }
     }
     if (!row) return { found: false, ownerId: null }
     return { found: true, ownerId: row.ownerId || null }
@@ -2066,6 +2140,7 @@ app.get('/api/admin/ad-videos', requireUser, async (request, response) => {
     selfie: adVideoSummary(await selectAdVideo('selfie', userId), { preview: true }),
     raffle: adVideoSummary(await selectAdVideo('raffle', userId), { preview: true }),
     scramble: adVideoSummary(await selectAdVideo('scramble', userId), { preview: true }),
+    music: adVideoSummary(await selectAdVideo('music', userId), { preview: true }),
     maxBytes: adVideoMaxBytes,
   })
 })

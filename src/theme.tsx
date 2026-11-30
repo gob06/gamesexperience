@@ -346,6 +346,8 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     const gameMatch = path.match(/^\/game\/([^/]+)\/?$/)
     const selfieJoin = path.match(/^\/selfie\/join\/([A-Za-z0-9_-]+)\/?$/)
     const selfieDisplay = path.match(/^\/selfie\/display\/([A-Za-z0-9_-]+)\/?$/)
+    const musicJoin = path.match(/^\/music\/join\/([A-Za-z0-9_-]+)\/?$/)
+    const musicDisplay = path.match(/^\/music\/display\/([A-Za-z0-9_-]+)\/?$/)
     const params = new URLSearchParams()
     if (loginThemeActive.current) {
       params.set('kind', 'login')
@@ -362,9 +364,18 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     } else if (selfieDisplay) {
       params.set('kind', 'selfie-display')
       params.set('id', selfieDisplay[1])
+    } else if (musicJoin) {
+      params.set('kind', 'music-join')
+      params.set('id', musicJoin[1])
+    } else if (musicDisplay) {
+      params.set('kind', 'music-display')
+      params.set('id', musicDisplay[1])
     }
-    const displayToken = selfieDisplay ? new URLSearchParams(window.location.hash.slice(1)).get('display') : null
-    const response = await fetch(`/api/theme${params.size ? `?${params}` : ''}`, { cache: 'no-store', headers: displayToken ? { 'X-Selfie-Display-Token': displayToken } : undefined })
+    const displayToken = (selfieDisplay || musicDisplay) ? new URLSearchParams(window.location.hash.slice(1)).get('display') : null
+    const headers: Record<string, string> | undefined = displayToken
+      ? { [musicDisplay ? 'X-Music-Display-Token' : 'X-Selfie-Display-Token']: displayToken }
+      : undefined
+    const response = await fetch(`/api/theme${params.size ? `?${params}` : ''}`, { cache: 'no-store', headers })
     if (!response.ok) throw new Error('The published theme could not be loaded.')
     const result: { config: ThemeConfig; assetUrls: Record<string, string>; fontAssets?: Partial<Record<keyof ThemeConfig['fonts'], ThemeFontAsset>> } = await response.json()
     if (requestId !== latestRequest.current) return

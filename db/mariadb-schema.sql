@@ -422,6 +422,69 @@ CREATE TABLE IF NOT EXISTS account_ad_videos (
   size BIGINT NOT NULL,
   updated_at VARCHAR(32) NOT NULL,
   PRIMARY KEY (user_id, kind),
-  CHECK (kind IN ('poll', 'qa', 'game', 'selfie', 'raffle', 'scramble')),
+  CHECK (kind IN ('poll', 'qa', 'game', 'selfie', 'raffle', 'scramble', 'music')),
   FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+
+CREATE TABLE IF NOT EXISTS music_sessions (
+  id VARCHAR(64) NOT NULL PRIMARY KEY,
+  title VARCHAR(100) NULL,
+  join_token_hash VARCHAR(64) NOT NULL,
+  display_token_hash VARCHAR(64) NOT NULL,
+  live_join_token_hash VARCHAR(64) NULL,
+  owner_user_id VARCHAR(64) NOT NULL,
+  created_at VARCHAR(32) NOT NULL,
+  closed_at VARCHAR(32) NULL,
+  paused TINYINT(1) NOT NULL DEFAULT 0,
+  rotation_seconds INT NOT NULL DEFAULT 8,
+  current_request_id VARCHAR(64) NULL,
+  qr_logo_mime_type VARCHAR(100) NULL,
+  qr_logo LONGBLOB NULL,
+  qr_logo_updated_at VARCHAR(32) NULL,
+  banner_mime_type VARCHAR(100) NULL,
+  banner LONGBLOB NULL,
+  display_image_1_mime_type VARCHAR(100) NULL,
+  display_image_1 LONGBLOB NULL,
+  display_image_2_mime_type VARCHAR(100) NULL,
+  display_image_2 LONGBLOB NULL,
+  UNIQUE KEY music_sessions_token (join_token_hash),
+  UNIQUE KEY music_sessions_display_token (display_token_hash),
+  FOREIGN KEY (owner_user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+
+ALTER TABLE music_sessions ADD COLUMN IF NOT EXISTS current_request_id VARCHAR(64) NULL;
+ALTER TABLE music_sessions ADD COLUMN IF NOT EXISTS banner_mime_type VARCHAR(100) NULL;
+ALTER TABLE music_sessions ADD COLUMN IF NOT EXISTS banner LONGBLOB NULL;
+ALTER TABLE music_sessions ADD COLUMN IF NOT EXISTS display_image_1_mime_type VARCHAR(100) NULL;
+ALTER TABLE music_sessions ADD COLUMN IF NOT EXISTS display_image_1 LONGBLOB NULL;
+ALTER TABLE music_sessions ADD COLUMN IF NOT EXISTS display_image_2_mime_type VARCHAR(100) NULL;
+ALTER TABLE music_sessions ADD COLUMN IF NOT EXISTS display_image_2 LONGBLOB NULL;
+
+CREATE TABLE IF NOT EXISTS music_session_links (
+  session_id VARCHAR(64) NOT NULL,
+  join_token_hash VARCHAR(64) NOT NULL PRIMARY KEY,
+  display_token_hash VARCHAR(64) NOT NULL,
+  created_at VARCHAR(32) NOT NULL,
+  UNIQUE KEY music_session_links_display (display_token_hash),
+  FOREIGN KEY (session_id) REFERENCES music_sessions(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+
+CREATE TABLE IF NOT EXISTS music_requests (
+  id VARCHAR(64) NOT NULL PRIMARY KEY,
+  session_id VARCHAR(64) NOT NULL,
+  song_name VARCHAR(100) NOT NULL,
+  artist VARCHAR(100) NOT NULL,
+  requestor_name VARCHAR(50) NOT NULL,
+  device_token_hash VARCHAR(64) NULL,
+  status VARCHAR(16) NOT NULL,
+  created_at VARCHAR(32) NOT NULL,
+  approved_at VARCHAR(32) NULL,
+  played_at VARCHAR(32) NULL,
+  CHECK (status IN ('pending', 'approved', 'rejected', 'played')),
+  UNIQUE KEY music_requests_session_device (session_id, device_token_hash),
+  INDEX music_requests_session_status (session_id, status, created_at),
+  FOREIGN KEY (session_id) REFERENCES music_sessions(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+
+ALTER TABLE music_requests ADD COLUMN IF NOT EXISTS device_token_hash VARCHAR(64) NULL;
+
