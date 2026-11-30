@@ -15,19 +15,46 @@ function SongStageCard({
   song,
   displayImage1Url,
   displayImage2Url,
+  joinUrl,
+  qrLogoUrl,
+  qrImageSrc,
+  onQrError,
 }: {
   song: ApprovedRequest
   displayImage1Url: string | null
   displayImage2Url: string | null
+  joinUrl: string
+  qrLogoUrl: string | null
+  qrImageSrc: string
+  onQrError: (message: string) => void
 }) {
   const hasCornerImages = Boolean(displayImage1Url || displayImage2Url)
+  const hasCornerQr = Boolean(joinUrl || qrImageSrc)
   const outerRef = useRef<HTMLDivElement>(null)
   const contentRef = useRef<HTMLDivElement>(null)
+  const qrCanvasRef = useRef<HTMLCanvasElement>(null)
   const [fitScale, setFitScale] = useState(1)
+
+  useEffect(() => {
+    const canvas = qrCanvasRef.current
+    if (!canvas || !joinUrl || qrImageSrc) return
+    let active = true
+    void drawMusicQr(
+      canvas,
+      joinUrl,
+      230,
+      qrLogoUrl,
+      () => active,
+      () => onQrError('Could not load the QR logo.'),
+    ).catch((caught: unknown) => {
+      if (active) onQrError(caught instanceof Error ? caught.message : 'Could not generate the QR code.')
+    })
+    return () => { active = false }
+  }, [joinUrl, qrLogoUrl, qrImageSrc, onQrError])
 
   useLayoutEffect(() => {
     setFitScale(1)
-  }, [song.id, song.songName, song.artist, song.requestorName, hasCornerImages])
+  }, [song.id, song.songName, song.artist, song.requestorName, hasCornerImages, hasCornerQr])
 
   useLayoutEffect(() => {
     const outer = outerRef.current
@@ -76,10 +103,13 @@ function SongStageCard({
       window.cancelAnimationFrame(frame)
       observer?.disconnect()
     }
-  }, [song.id, song.songName, song.artist, song.requestorName, hasCornerImages])
+  }, [song.id, song.songName, song.artist, song.requestorName, hasCornerImages, hasCornerQr])
 
   return (
-    <div className={`selfie-display-wall music-song-stage${hasCornerImages ? ' has-corner-images' : ''}`} ref={outerRef}>
+    <div
+      className={`selfie-display-wall music-song-stage${hasCornerImages ? ' has-corner-images' : ''}${hasCornerQr ? ' has-corner-qr' : ''}`}
+      ref={outerRef}
+    >
       {hasCornerImages && (
         <div className="music-display-corners" aria-hidden="true">
           {displayImage1Url && <img className="music-display-corner-image is-left" src={displayImage1Url} alt="" />}
@@ -98,6 +128,21 @@ function SongStageCard({
           <strong className="music-song-requestor-name">{song.requestorName}</strong>
         </div>
       </div>
+      {hasCornerQr && (
+        <div className="music-song-corner-qr" aria-hidden="true">
+          <div className="selfie-qr-frame music-corner-qr-frame">
+            {qrImageSrc ? (
+              <img
+                src={qrImageSrc}
+                alt="Scan to request a song"
+                className="music-corner-qr-image"
+              />
+            ) : (
+              <canvas ref={qrCanvasRef} aria-label="Scan to request a song" />
+            )}
+          </div>
+        </div>
+      )}
     </div>
   )
 }
@@ -396,6 +441,10 @@ export default function MusicDisplay({
                     song={layer.song}
                     displayImage1Url={displayImage1Url}
                     displayImage2Url={displayImage2Url}
+                    joinUrl={joinUrl}
+                    qrLogoUrl={qrLogoUrl}
+                    qrImageSrc={qrImageSrc}
+                    onQrError={setQrError}
                   />
                 ) : (
                   <QrOnlySlide

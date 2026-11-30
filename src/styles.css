@@ -2717,6 +2717,32 @@ input::placeholder, textarea::placeholder { color: #827b85; }
 .music-song-stage.has-corner-images {
   padding-top: clamp(92px, 16.5vh, 196px);
 }
+.music-song-stage.has-corner-qr {
+  padding-left: clamp(28px, 22vw, 290px);
+  padding-right: clamp(28px, 22vw, 290px);
+}
+.music-song-corner-qr {
+  position: absolute;
+  right: clamp(16px, 2.4vw, 36px);
+  bottom: clamp(16px, 2.4vh, 36px);
+  pointer-events: none;
+  z-index: 3;
+}
+.selfie-display .selfie-qr-frame.music-corner-qr-frame {
+  --qr-size: 230px;
+  width: 230px;
+  height: 230px;
+  padding: 8px;
+  border-width: 6px;
+  border-radius: 12px;
+}
+.music-corner-qr-image,
+.music-corner-qr-frame canvas {
+  display: block;
+  width: 100% !important;
+  height: 100% !important;
+  object-fit: contain;
+}
 .music-song-fit-box {
   --music-fit-scale: 1;
   width: 100%;

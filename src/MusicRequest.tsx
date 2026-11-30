@@ -845,7 +845,6 @@ export default function MusicRequestHost() {
 export function MusicRequestParticipant({ token }: { token: string }) {
   const { theme, assetUrls } = useTheme()
   const showAdRef = useRef(false)
-  const [sessionTitle, setSessionTitle] = useState('Music Request')
   const [sessionPaused, setSessionPaused] = useState(false)
   const [sessionClosed, setSessionClosed] = useState(false)
   const [bannerUrl, setBannerUrl] = useState<string | null>(null)
@@ -888,7 +887,6 @@ export function MusicRequestParticipant({ token }: { token: string }) {
           submittedRequest?: { songName: string; artist: string; requestorName: string } | null
         }
         if (active) {
-          if (result.title) setSessionTitle(result.title)
           setSessionPaused(Boolean(result.paused))
           setBannerUrl(result.bannerUrl || (result.hasBanner ? `/api/music/join/${encodeURIComponent(token)}/banner` : null))
           if (result.submittedRequest) setSubmittedRequest(result.submittedRequest)
@@ -1030,11 +1028,6 @@ export function MusicRequestParticipant({ token }: { token: string }) {
             <img src={bannerUrl} alt="" onError={() => setBannerHidden(true)} />
           </section>
         )}
-        <section className="selfie-heading">
-          <span className="activity-eyebrow"><Music size={15} /> {sessionTitle.toUpperCase()}</span>
-          <h1>Request a song.</h1>
-          <p>Submit 1 song request for this session. Requests appear on the big screen after host approval.</p>
-        </section>
 
         <section className="selfie-panel music-audience-panel">
           {checkingStatus ? (
